@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.8.2](https://github.com/Frikanalen/playout/compare/v2.8.1...v2.8.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* clear layers a previous playout left on air after a restart ([#46](https://github.com/Frikanalen/playout/issues/46)) ([01a7567](https://github.com/Frikanalen/playout/commit/01a7567da3af7b22510b9397c08e76f9020adab4))
+
 ## [2.8.1](https://github.com/Frikanalen/playout/compare/v2.8.0...v2.8.1) (2026-11-18)
 
 
