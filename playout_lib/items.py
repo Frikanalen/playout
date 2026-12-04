@@ -14,6 +14,29 @@ BUG_FADE_FRAMES = 12
 # The graphics hiding the bug right now. A notice and a gap graphic can sit
 # back to back, and the first to clear must not show the bug over the second.
 _hiding_bug: set[int] = set()
+# The item that last put something on each layer ("1-50" -> item). Items run
+# as separate tasks, so one that ends and the one that follows it on the same
+# layer wake at the same moment, in no fixed order. An ending item cleans up a
+# layer only while it still holds it, or its STOP lands on the next
+# programme: on 2026-12-01..04 a live slot's cleanup stopped the video that
+# had just started after it, and the air watchdog had to re-cue it.
+_layer_holders: dict[str, object] = {}
+
+
+def take_layer(layer: str, item) -> None:
+    """Record that item now plays on layer, so the one before leaves it alone."""
+    _layer_holders[layer] = item
+
+
+def holds_layer(layer: str, item) -> bool:
+    """Whether item may still clean up layer: nothing else has taken it since."""
+    return _layer_holders.get(layer, item) is item
+
+
+def release_layer(layer: str, item) -> None:
+    """Forget item's claim on layer, if it still holds it."""
+    if holds_layer(layer, item):
+        _layer_holders.pop(layer, None)
 
 
 def localtime():

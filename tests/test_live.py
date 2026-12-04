@@ -470,3 +470,51 @@ class TestLogoPosition:
 
         assert "PLAY 1-100 stills/screenbug_live" in caspar.commands
         assert not any(c.startswith("MIXER 1-100") for c in caspar.commands)
+
+
+class TestHandover:
+    """The next item is cued by its own task as this slot ends, sometimes first."""
+
+    @staticmethod
+    def next_takes_over_at_the_end(item, caspar, layer, command):
+        """Make the next item take layer just as item's slot runs out."""
+        completion = item._completion
+
+        async def then_next_item():
+            await completion()
+            items.take_layer(layer, object())
+            await caspar.issue(command)
+
+        item._completion = then_next_item
+
+    async def test_leaves_the_programme_layer_to_a_video_cued_first(self, configured, caspar):
+        item = make_live(minutes=1)
+        self.next_takes_over_at_the_end(item, caspar, "1-50", 'PLAY 1-50 "next.mp4"')
+
+        await item.cue()
+
+        after = caspar.commands[caspar.commands.index('PLAY 1-50 "next.mp4"') + 1 :]
+        # Neither stopped nor turned back to unity over its loudness correction.
+        assert not any(c.startswith(("STOP 1-50", "MIXER 1-50", "CLEAR 1-50")) for c in after)
+        # The live layer is still this slot's to clear.
+        assert after[:3] == ["PLAY 1-100 stills/screenbug", "CLEAR 1-55", "MIXER 1-55 CLEAR"]
+
+    async def test_leaves_the_live_layer_to_a_live_slot_started_ahead(self, configured, caspar):
+        item = make_live(minutes=1)
+        self.next_takes_over_at_the_end(item, caspar, "1-55", 'PLAY 1-55 "srt://next"')
+
+        await item.cue()
+
+        after = caspar.commands[caspar.commands.index('PLAY 1-55 "srt://next"') + 1 :]
+        assert after == ["MIXER 1-50 VOLUME 1.0000", "STOP 1-50"]
+
+    async def test_clears_both_layers_when_nothing_follows(self, configured, caspar):
+        await make_live(minutes=1).cue()
+
+        assert caspar.commands[-4:] == [
+            "CLEAR 1-55",
+            "MIXER 1-55 CLEAR",
+            "MIXER 1-50 VOLUME 1.0000",
+            "STOP 1-50",
+        ]
+        assert items._layer_holders == {}
