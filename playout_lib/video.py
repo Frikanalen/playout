@@ -12,7 +12,14 @@ from playout_lib.config import (
     media_location,
 )
 from playout_lib.get_video_files import get_video_details, get_video_file_records
-from playout_lib.items import PlannedItem, ProgrammeUnavailable, localtime
+from playout_lib.items import (
+    PlannedItem,
+    ProgrammeUnavailable,
+    holds_layer,
+    localtime,
+    release_layer,
+    take_layer,
+)
 from playout_lib.loudness import db_to_multiplier, playback_gain_db
 
 
@@ -213,6 +220,7 @@ class PrerecordedVideo(PlannedItem):
                 if seconds_since_start > 2.0:
                     cmd_string += f" SEEK {int(current_player.frame_rate * seconds_since_start)}"
 
+            take_layer(self.layer, self)
             await self._set_playback_volume()
             try:
                 await current_player.issue(cmd_string)
@@ -223,15 +231,23 @@ class PrerecordedVideo(PlannedItem):
             self.on_air = True
             await self._completion()
             self.on_air = False
-            print("I would have cleared here if it weren't for debugging")
-            await current_player.issue(f"STOP {self.layer}")
-            # await self.clear()
+            await self._stop_if_held()
         except asyncio.CancelledError:
             # Cancelled on air: the schedule replaced this item, so it has to
             # leave the air for whatever comes in its place.
             self.on_air = False
             logger.warning(f"{self!r} was taken off the schedule, stopping it")
-            await current_player.issue(f"STOP {self.layer}")
+            await self._stop_if_held()
+
+    async def _stop_if_held(self):
+        """Stop the programme layer, unless the next programme has already taken it."""
+        from .caspar_player import current_player
+
+        if not holds_layer(self.layer, self):
+            logger.info(f"{self!r} ended after the next item took {self.layer}; leaving it")
+            return
+        release_layer(self.layer, self)
+        await current_player.issue(f"STOP {self.layer}")
 
     def reschedule(self, end_time):
         """Move the end, and the end of any notice standing in for the video."""
