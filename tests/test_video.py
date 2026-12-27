@@ -309,3 +309,30 @@ class TestUnplayableFile:
         pv.reschedule(NOW + timedelta(minutes=10))
 
         assert pv.notice.end_time == NOW + timedelta(minutes=10)
+
+
+class TestHandover:
+    async def test_stops_its_layer_at_the_end(self, monkeypatch, issued):
+        pv = make_prerecorded({"broadcast": "broadcast.mp4"}, records={})
+        pv.has_been_prepared = True
+        monkeypatch.setattr(pv, "_completion", noop)
+
+        await pv.cue()
+
+        assert issued[-1] == "STOP 1-50"
+
+    async def test_leaves_the_layer_to_the_next_programme_cued_first(self, monkeypatch, issued):
+        from playout_lib import items
+
+        pv = make_prerecorded({"broadcast": "broadcast.mp4"}, records={})
+        pv.has_been_prepared = True
+
+        async def next_item_cues_first():
+            items.take_layer("1-50", object())
+            issued.append('PLAY 1-50 "next.mp4"')
+
+        monkeypatch.setattr(pv, "_completion", next_item_cues_first)
+
+        await pv.cue()
+
+        assert issued[-1] == 'PLAY 1-50 "next.mp4"'

@@ -206,6 +206,7 @@ class LiveTransmission(PlannedItem):
 
         # Before the slot the previous programme still plays on our layer,
         # so only the live layer is touched here.
+        items.take_layer(LIVE_LAYER, self)
         await current_player.issue(f"MIXER {LIVE_LAYER} OPACITY 0")
         await current_player.issue(f"MIXER {LIVE_LAYER} VOLUME 0")
         logger.info(f"Starting live source {self._url(redact=True)}")
@@ -284,8 +285,10 @@ class LiveTransmission(PlannedItem):
         if self._started_at is None:
             return
         try:
-            await current_player.issue(f"CLEAR {LIVE_LAYER}")
-            await current_player.issue(f"MIXER {LIVE_LAYER} CLEAR")
+            if items.holds_layer(LIVE_LAYER, self):
+                items.release_layer(LIVE_LAYER, self)
+                await current_player.issue(f"CLEAR {LIVE_LAYER}")
+                await current_player.issue(f"MIXER {LIVE_LAYER} CLEAR")
         except Exception:
             logger.exception("Could not clear the live layer after a cancelled slot")
         self._started_at = None
@@ -316,6 +319,7 @@ class LiveTransmission(PlannedItem):
         from .caspar_player import current_player
 
         try:
+            items.take_layer(self.layer, self)
             await current_player.issue(f"MIXER {self.layer} VOLUME 1.0000")
             await current_player.issue(f"PLAY {self.layer} {FILLER} loop 0")
 
@@ -338,14 +342,28 @@ class LiveTransmission(PlannedItem):
         await self._finish()
 
     async def _finish(self):
+        """Take the live layer and the filler off air, unless the next items already took them.
+
+        The next item is cued by its own task at the very moment this slot
+        ends, so its PLAY can come first. Stopping the programme layer then
+        would stop the next programme, and setting the layer's volume would
+        undo its loudness correction.
+        """
         from .caspar_player import current_player
 
         try:
-            await current_player.issue(f"PLAY {CHANNELBUG_LAYER} {CHANNELBUG}")
-            await current_player.issue(f"CLEAR {LIVE_LAYER}")
-            await current_player.issue(f"MIXER {LIVE_LAYER} CLEAR")
-            await current_player.issue(f"MIXER {self.layer} VOLUME 1.0000")
-            await current_player.issue(f"STOP {self.layer}")
+            if items.holds_layer(LIVE_LAYER, self):
+                items.release_layer(LIVE_LAYER, self)
+                # A live slot right after this one may already show DIREKTE.
+                await current_player.issue(f"PLAY {CHANNELBUG_LAYER} {CHANNELBUG}")
+                await current_player.issue(f"CLEAR {LIVE_LAYER}")
+                await current_player.issue(f"MIXER {LIVE_LAYER} CLEAR")
+            if items.holds_layer(self.layer, self):
+                items.release_layer(self.layer, self)
+                await current_player.issue(f"MIXER {self.layer} VOLUME 1.0000")
+                await current_player.issue(f"STOP {self.layer}")
+            else:
+                logger.info(f"The next programme already took {self.layer}; leaving it")
         except Exception:
             logger.exception("Could not clear up after the live transmission")
 
