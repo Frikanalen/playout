@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.8.3](https://github.com/Frikanalen/playout/compare/v2.8.2...v2.8.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* don't stop the next programme when a live slot ends ([#50](https://github.com/Frikanalen/playout/issues/50)) ([33299b8](https://github.com/Frikanalen/playout/commit/33299b8e8e88c3f49f63dd9269a4392e527ad6eb))
+
 ## [2.8.2](https://github.com/Frikanalen/playout/compare/v2.8.1...v2.8.2) (2026-12-01)
 
 
