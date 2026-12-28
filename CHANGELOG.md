@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.8.4](https://github.com/Frikanalen/playout/compare/v2.8.3...v2.8.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* wake a live source pulled on demand after it stops ([#52](https://github.com/Frikanalen/playout/issues/52)) ([feb56e1](https://github.com/Frikanalen/playout/commit/feb56e1facc69f61ab5b57f4eb59615d146cc42c))
+
 ## [2.8.3](https://github.com/Frikanalen/playout/compare/v2.8.2...v2.8.3) (2026-12-27)
 
 
