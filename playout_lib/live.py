@@ -25,7 +25,8 @@ from playout_lib.items import PlannedItem
 FILLER = "filler/FrikanalenLoop"
 
 # How long to wait before trying again when the source is not (yet)
-# publishing. An encoder that comes up a little late still gets on air.
+# publishing. An encoder that comes up a little late still gets on air, and a
+# source that MediaMTX pulls on demand only starts when somebody reads it.
 RETRY_INTERVAL = 10.0
 
 # CasparCG answers PLAY of a dead RTSP source with 202 OK and plays black,
@@ -158,6 +159,8 @@ class LiveTransmission(PlannedItem):
         # A position of the source seen just before the slot, so it can be
         # judged flowing, and shown, right at the start time.
         self._seen_position = None
+        # Whether the source was last started without a publisher on the path.
+        self._started_blind = False
         # Item sets prepare to None; the scheduler calls it when set.
         self.prepare = self._prepare
 
@@ -304,12 +307,18 @@ class LiveTransmission(PlannedItem):
         )
         waited, position = 0.0, self._seen_position
         self._seen_position = None
+        unread = 0
         while self._seconds_left() > 0:
             flowing, position = await self._advancing(LIVE_LAYER, position)
             if flowing:
                 return True
             if waited >= patience:
                 return False
+            if self._started_blind:
+                unread = unread + 1 if await self._ready_but_unread() else 0
+                if unread >= STALL_CHECKS:
+                    # CasparCG gave up before the publisher came; start again.
+                    return False
             await self._sleep(PROBE_INTERVAL)
             waited += PROBE_INTERVAL
         return False
@@ -367,16 +376,33 @@ class LiveTransmission(PlannedItem):
         except Exception:
             logger.exception("Could not clear up after the live transmission")
 
+    async def _ready_but_unread(self) -> bool:
+        """Whether the path has a publisher, but CasparCG is not reading it."""
+        state = await read_path_state(self.path)
+        return state is not None and state.ready and not state.readers
+
     async def _wait_for_publisher(self):
-        """Wait until MediaMTX has a publisher on the path, so a retry is quick."""
+        """Wait until MediaMTX has a publisher on the path, so a retry is quick.
+
+        Only for RETRY_INTERVAL: MediaMTX pulls some sources on demand, and
+        those have no publisher until somebody reads the path. Waiting for one
+        without reading left the filler on air on 2026-12-28.
+        """
+        self._started_blind = False
         if not LIVE_METRICS_URL:
             await self._sleep(RETRY_INTERVAL)
             return
+        waited = 0.0
         while self._seconds_left() > STARTUP_TIME:
             state = await read_path_state(self.path)
             if state is None or state.ready:
                 return
+            if waited >= RETRY_INTERVAL:
+                logger.info(f"No publisher on {self.path}; reading it anyway to wake it")
+                self._started_blind = True
+                return
             await self._sleep(WATCH_INTERVAL)
+            waited += WATCH_INTERVAL
 
     async def _watch(self):
         """Return when the source on air stops flowing or the slot ends.

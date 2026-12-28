@@ -76,9 +76,18 @@ def caspar(monkeypatch, clock):
             self.opacity = {}
             # Seconds after NOW during which the encoder is not publishing.
             self.outages = []
+            # A source MediaMTX pulls on demand: once stopped it publishes only
+            # this many seconds after somebody tries to read it (None: pushed).
+            self.on_demand_delay = None
+            self.woken_at = None
 
         def publishing(self):
             seconds = (clock.now - NOW).total_seconds()
+            if self.on_demand_delay is not None and self.outages:
+                stopped = self.outages[0][0]
+                if self.woken_at is None:
+                    return seconds < stopped
+                return seconds >= self.woken_at + self.on_demand_delay
             return not any(start <= seconds < end for start, end in self.outages)
 
         def reading(self):
@@ -116,7 +125,9 @@ def caspar(monkeypatch, clock):
             words = cmd.split()
             layer = words[1].split("-")[1] if len(words) > 1 and "-" in words[1] else None
             if words[0] == "PLAY" and "rtsp://" in cmd:
-                if self.dead_bring_ups or not self.publishing():
+                if self.dead_bring_ups > 0 or not self.publishing():
+                    if self.woken_at is None:
+                        self.woken_at = (clock.now - NOW).total_seconds()
                     self.dead_bring_ups -= 1
                     self.layers[layer] = ("dead", None)
                 else:
@@ -405,6 +416,22 @@ class TestCue:
         # Never a dead picture for longer than the drop takes to notice.
         frozen = [t for t, kind in program_out.items() if kind == "frozen"]
         assert all(30 < t <= 35 for t in frozen)
+
+    @pytest.mark.parametrize("delay", [0.5, 5, 9])
+    async def test_a_source_pulled_on_demand_is_woken_after_it_stopped(
+        self, configured, mediamtx, program_out, delay
+    ):
+        # Nothing reads the path once CasparCG has lost it, so MediaMTX does
+        # not pull it either: only another try to read it brings it back.
+        mediamtx.outages = [(30, 31)]
+        mediamtx.on_demand_delay = delay
+
+        await make_live(minutes=3).cue()
+
+        # Counted from the filler, which covers the first minute at most.
+        assert any(40 < t <= 75 and kind == "live" for t, kind in program_out.items())
+        assert mediamtx.commands.count("MIXER 1-55 OPACITY 1") == 2
+        assert "black" not in program_out.values()
 
     async def test_a_steady_source_stays_on_air(self, configured, mediamtx):
         await make_live(minutes=2).cue()
